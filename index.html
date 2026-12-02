@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Expediente ESO</title>
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Expediente">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root {
+    --fundo: #f1f5f9; --cartao: #ffffff; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0;
+    --azul: #2563eb; --vermelho: #dc2626; --verde: #16a34a; --amarelo: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fundo: #0b1220; --cartao: #111a2e; --texto: #e2e8f0; --suave: #94a3b8; --borda: #1e293b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+         padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .linha-pc { color: var(--suave); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--suave); flex: none; }
+  .ponto.ok { background: var(--verde); } .ponto.erro { background: var(--vermelho); }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; margin-top: 14px; }
+  .cartao h2 { font-size: 15px; margin: 0 0 10px; color: var(--suave); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .numero { font-size: 28px; font-weight: 700; line-height: 1.1; }
+  .rotulo { color: var(--suave); font-size: 13px; }
+  .nota { color: var(--suave); font-size: 14px; margin-top: 10px; }
+  .aviso { color: var(--amarelo); }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 14px 16px; width: 100%; cursor: pointer; }
+  .secundario { background: var(--borda); color: var(--texto); margin-top: 14px; }
+  .encerrar { background: var(--vermelho); color: #fff; font-size: 19px; font-weight: 700; padding: 20px; margin-top: 16px; }
+  button:disabled { opacity: .55; }
+  ol { list-style: none; padding: 0; margin: 0; }
+  ol li { padding: 8px 0; border-top: 1px solid var(--borda); display: flex; gap: 10px; }
+  ol li:first-child { border-top: 0; }
+  .hora { color: var(--suave); font-size: 13px; min-width: 44px; padding-top: 2px; }
+  .modal { position: fixed; inset: 0; background: rgba(2, 6, 23, .6); display: none; align-items: flex-end; justify-content: center; padding: 16px; }
+  .modal.aberto { display: flex; }
+  .caixa { background: var(--cartao); border-radius: 16px; padding: 18px; width: 100%; max-width: 520px; }
+  .caixa p { margin: 0 0 12px; }
+  input[type=password] { width: 100%; font-size: 24px; letter-spacing: .3em; text-align: center; padding: 12px; border-radius: 10px;
+         border: 1px solid var(--borda); background: var(--fundo); color: var(--texto); }
+  .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+  .botoes .encerrar { margin-top: 0; padding: 14px; font-size: 16px; }
+  .botoes .secundario { margin-top: 0; }
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Expediente ESO</h1>
+  <div class="linha-pc"><span id="ponto" class="ponto"></span><span id="estadoPc">Conectando...</span></div>
+
+  <section id="semPareamento" class="cartao oculto">
+    <h2>Parear com o PC</h2>
+    <p>Este celular ainda nao esta pareado. No PC, abra o QR code do pareamento e aponte a camera do celular para ele.</p>
+    <p class="nota">O link do QR code abre este app ja pareado. Depois, use "Adicionar a tela inicial" no menu do navegador.</p>
+  </section>
+
+  <div id="app" class="oculto">
+    <section class="cartao">
+      <h2>Sala do ESO</h2>
+      <div class="grade">
+        <div><div class="numero" id="finalizados">-</div><div class="rotulo">finalizados</div></div>
+        <div><div class="numero" id="aguardando">-</div><div class="rotulo">aguardando</div></div>
+        <div><div class="numero" id="emAtendimento">-</div><div class="rotulo">em atendimento</div></div>
+        <div><div class="numero" id="aChegar">-</div><div class="rotulo">a chegar (proximos)</div></div>
+      </div>
+    </section>
+
+    <section class="cartao">
+      <h2>Vendas e planilha</h2>
+      <div class="grade">
+        <div><div class="numero" id="linhas">-</div><div class="rotulo">linhas na planilha</div></div>
+        <div><div class="numero" id="feitas">-</div><div class="rotulo">vendas feitas</div></div>
+        <div><div class="numero" id="pendentes">-</div><div class="rotulo">na fila agora</div></div>
+        <div><div class="numero" id="erros">-</div><div class="rotulo">com erro</div></div>
+      </div>
+      <div class="nota" id="notaSituacao"></div>
+    </section>
+
+    <button class="secundario" id="btAtualizar">Atualizar situacao</button>
+    <button class="encerrar" id="btEncerrar">Encerrar expediente</button>
+
+    <section class="cartao">
+      <h2>Andamento</h2>
+      <ol id="andamento"><li><span class="hora"></span><span class="rotulo">Nada ainda.</span></li></ol>
+    </section>
+  </div>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModal">
+  <div class="caixa">
+    <p id="tituloModal"><strong>Encerrar o expediente agora?</strong></p>
+    <p class="rotulo">A planilha vai para a Luana e a Rita, o ESO e o eGestor sao zerados e a automacao pausa. Quem ainda estiver na sala fica de fora.</p>
+    <input type="password" id="pin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+    <div class="botoes">
+      <button class="secundario" id="btCancelar">Cancelar</button>
+      <button class="encerrar" id="btConfirmar">Encerrar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const NTFY = "https://ntfy.sh";
+  const CHAVE = "eso-expediente-topico";
+  const $ = (id) => document.getElementById(id);
+
+  const guardar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+  const ler = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+
+  // Pareamento: o link do QR code traz o topico depois do "#" (nunca vai para o servidor).
+  const m = location.hash.match(/p=([A-Za-z0-9_-]{20,64})/);
+  if (m) {
+    if (!guardar(CHAVE, m[1])) alert("Este navegador nao deixou guardar o pareamento (modo anonimo?).");
+    history.replaceState(null, "", location.pathname);
+  }
+  const topico = ler(CHAVE);
+  if (!topico) { $("semPareamento").classList.remove("oculto"); $("estadoPc").textContent = "Nao pareado"; return; }
+  $("app").classList.remove("oculto");
+
+  const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const vistos = new Set();
+  let ultimaSituacao = 0;
+  let pedidoPendente = 0;
+  const andamento = [];
+
+  function estadoPc(texto, classe) {
+    $("estadoPc").textContent = texto;
+    $("ponto").className = "ponto" + (classe ? " " + classe : "");
+  }
+
+  function mostrarSituacao(s) {
+    ultimaSituacao = s.em || Date.now();
+    pedidoPendente = 0;
+    estadoPc(`PC conectado - situacao das ${hora(ultimaSituacao)}`, "ok");
+    const sala = s.sala || {}, planilha = s.planilha || {}, fila = s.fila || {};
+    $("finalizados").textContent = sala.finalizados ?? "-";
+    $("aguardando").textContent = sala.aguardando ?? "-";
+    $("emAtendimento").textContent = sala.emAtendimento ?? "-";
+    $("aChegar").textContent = sala.aChegar ?? "-";
+    $("linhas").textContent = planilha.linhas ?? "-";
+    $("feitas").textContent = fila.feitas ?? "-";
+    $("pendentes").textContent = fila.pendentes ?? "-";
+    $("erros").textContent = fila.erros ?? "-";
+    const notas = [];
+    if (s.ponteErro) notas.push(`<span class="aviso">${escapar(s.ponteErro)}</span>`);
+    if (s.automacao) notas.push(`Automacao ${s.automacao.ativa ? "ativa" : "pausada"}${s.automacao.eso && s.automacao.egestor ? "" : " - alguma aba (ESO/eGestor) nao esta respondendo"}.`);
+    if (planilha.faltando) notas.push(`<span class="aviso">${planilha.faltando} finalizado(s) ainda sem linha na planilha.</span>`);
+    if (s.hoje && s.hoje.zeradoEm) notas.push(`Hoje ja foi encerrado as ${hora(Date.parse(s.hoje.zeradoEm))} (${s.hoje.linhasEnviadas} linhas enviadas).`);
+    else if (s.hoje && s.hoje.enviadoEm) notas.push(`Planilha enviada as ${hora(Date.parse(s.hoje.enviadoEm))}.`);
+    $("notaSituacao").innerHTML = notas.join("<br>");
+  }
+
+  function escapar(t) {
+    return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  function anotarAndamento(texto, em, ok) {
+    andamento.push({ texto, em: em || Date.now(), ok });
+    andamento.sort((a, b) => a.em - b.em);
+    const ultimos = andamento.slice(-20);
+    $("andamento").innerHTML = ultimos
+      .map((p) => `<li><span class="hora">${hora(p.em)}</span><span${p.ok === false ? ' class="aviso"' : ""}>${escapar(p.texto)}</span></li>`)
+      .join("");
+  }
+
+  function receber(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.tipo === "situacao") mostrarSituacao(msg);
+    else if (msg.tipo === "resposta" || msg.tipo === "andamento") {
+      anotarAndamento(msg.texto, msg.em, msg.ok);
+      if (msg.final || msg.tipo === "resposta") $("btEncerrar").disabled = false;
+    }
+  }
+
+  // Recados do PC: o ntfy guarda as ultimas horas, entao o app mostra o que ja aconteceu hoje.
+  const fonte = new EventSource(`${NTFY}/${topico}-st/sse?since=6h`);
+  fonte.onmessage = (e) => {
+    let ev;
+    try { ev = JSON.parse(e.data); } catch { return; }
+    if (ev.event && ev.event !== "message") return;
+    if (ev.id) { if (vistos.has(ev.id)) return; vistos.add(ev.id); }
+    try { receber(JSON.parse(ev.message)); } catch { /* recado que nao e do PC */ }
+  };
+  fonte.onerror = () => { if (!ultimaSituacao) estadoPc("Sem internet ou ntfy fora do ar; tentando...", "erro"); };
+
+  async function enviar(pedido) {
+    const r = await fetch(`${NTFY}/${topico}-cmd`, { method: "POST", body: JSON.stringify(pedido) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  }
+
+  const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+
+  async function pedirSituacao() {
+    pedidoPendente = Date.now();
+    estadoPc("Pedindo a situacao ao PC...", ultimaSituacao ? "ok" : "");
+    try {
+      await enviar({ acao: "situacao", id: novoId(), em: Date.now() });
+    } catch {
+      estadoPc("Nao consegui falar com o ntfy (sem internet?).", "erro");
+      return;
+    }
+    setTimeout(() => {
+      if (pedidoPendente && Date.now() - pedidoPendente >= 25000) estadoPc("O PC nao respondeu. Ele esta ligado e com internet?", "erro");
+    }, 26000);
+  }
+
+  async function assinar(pin, acao, id, em) {
+    const chave = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = await crypto.subtle.sign("HMAC", chave, new TextEncoder().encode(`${acao}|${id}|${em}`));
+    return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  $("btAtualizar").onclick = pedirSituacao;
+  $("btEncerrar").onclick = () => { $("pin").value = ""; $("modal").classList.add("aberto"); setTimeout(() => $("pin").focus(), 50); };
+  $("btCancelar").onclick = () => $("modal").classList.remove("aberto");
+  $("btConfirmar").onclick = async () => {
+    const pin = $("pin").value.trim();
+    if (!/^\d{4,8}$/.test(pin)) { $("pin").focus(); return; }
+    $("modal").classList.remove("aberto");
+    $("btEncerrar").disabled = true;
+    const id = novoId(), em = Date.now();
+    try {
+      await enviar({ acao: "encerrar", id, em, sig: await assinar(pin, "encerrar", id, em) });
+      anotarAndamento("Pedido de encerrar enviado ao PC...", em);
+    } catch {
+      anotarAndamento("Nao consegui enviar o pedido (sem internet?). Tente de novo.", em, false);
+      $("btEncerrar").disabled = false;
+    }
+  };
+
+  pedirSituacao();
+})();
+</script>
+</body>
+</html>
