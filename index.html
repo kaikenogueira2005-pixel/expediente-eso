@@ -85,6 +85,7 @@
     </section>
 
     <button class="secundario" id="btAtualizar">Atualizar situacao</button>
+    <button class="secundario" id="btAutomacao" disabled>Automacao: aguardando a situacao...</button>
     <button class="encerrar" id="btEncerrar">Encerrar expediente</button>
 
     <section class="cartao">
@@ -127,6 +128,17 @@
   const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const vistos = new Set();
   let ultimaSituacao = 0;
+  let automacaoAtiva = null;
+  let mexendoNaAutomacao = false;
+
+  // Pausar / ligar a automacao: o mesmo do Pausar/Retomar do painel (a extensao fica instalada).
+  function mostrarBotaoAutomacao() {
+    const bt = $("btAutomacao");
+    if (mexendoNaAutomacao) { bt.disabled = true; bt.textContent = "Mexendo na automacao..."; return; }
+    if (automacaoAtiva === null) { bt.disabled = true; bt.textContent = "Automacao: aguardando a situacao..."; return; }
+    bt.disabled = false;
+    bt.textContent = automacaoAtiva ? "Pausar automacao (esta ligada)" : "Ligar automacao (esta pausada)";
+  }
   let pedidoPendente = 0;
   const andamento = [];
 
@@ -148,6 +160,8 @@
     $("feitas").textContent = fila.feitas ?? "-";
     $("pendentes").textContent = fila.pendentes ?? "-";
     $("erros").textContent = fila.erros ?? "-";
+    if (s.automacao) automacaoAtiva = !!s.automacao.ativa;
+    mostrarBotaoAutomacao();
     const notas = [];
     if (s.ponteErro) notas.push(`<span class="aviso">${escapar(s.ponteErro)}</span>`);
     if (s.automacao) notas.push(`Automacao ${s.automacao.ativa ? "ativa" : "pausada"}${s.automacao.eso && s.automacao.egestor ? "" : " - alguma aba (ESO/eGestor) nao esta respondendo"}.`);
@@ -176,6 +190,7 @@
     else if (msg.tipo === "resposta" || msg.tipo === "andamento") {
       anotarAndamento(msg.texto, msg.em, msg.ok);
       if (msg.final || msg.tipo === "resposta") $("btEncerrar").disabled = false;
+      if (msg.tipo === "resposta" && mexendoNaAutomacao) { mexendoNaAutomacao = false; mostrarBotaoAutomacao(); }
     }
   }
 
@@ -212,6 +227,23 @@
   }
 
   $("btAtualizar").onclick = pedirSituacao;
+  $("btAutomacao").onclick = async () => {
+    if (automacaoAtiva === null || mexendoNaAutomacao) return;
+    const acao = automacaoAtiva ? "pausar" : "ligar";
+    mexendoNaAutomacao = true;
+    mostrarBotaoAutomacao();
+    const em = Date.now();
+    try {
+      await enviar({ acao, id: novoId(), em });
+      anotarAndamento(acao === "pausar" ? "Pedido de pausar a automacao enviado ao PC..." : "Pedido de ligar a automacao enviado ao PC...", em);
+    } catch {
+      anotarAndamento("Nao consegui enviar o pedido (sem internet?). Tente de novo.", em, false);
+      mexendoNaAutomacao = false;
+      mostrarBotaoAutomacao();
+    }
+    // Se o PC nao responder, o botao volta em 2 min para tentar de novo.
+    setTimeout(() => { if (mexendoNaAutomacao) { mexendoNaAutomacao = false; mostrarBotaoAutomacao(); } }, 120000);
+  };
   $("btEncerrar").onclick = () => $("modal").classList.add("aberto");
   $("btCancelar").onclick = () => $("modal").classList.remove("aberto");
   $("btConfirmar").onclick = async () => {
