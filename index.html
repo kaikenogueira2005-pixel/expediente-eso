@@ -45,8 +45,6 @@
   .modal.aberto { display: flex; }
   .caixa { background: var(--cartao); border-radius: 16px; padding: 18px; width: 100%; max-width: 520px; }
   .caixa p { margin: 0 0 12px; }
-  input[type=password] { width: 100%; font-size: 24px; letter-spacing: .3em; text-align: center; padding: 12px; border-radius: 10px;
-         border: 1px solid var(--borda); background: var(--fundo); color: var(--texto); }
   .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
   .botoes .encerrar { margin-top: 0; padding: 14px; font-size: 16px; }
   .botoes .secundario { margin-top: 0; }
@@ -100,7 +98,6 @@
   <div class="caixa">
     <p id="tituloModal"><strong>Encerrar o expediente agora?</strong></p>
     <p class="rotulo">A planilha vai para a Luana e a Rita, o ESO e o eGestor sao zerados e a automacao pausa. Quem ainda estiver na sala fica de fora.</p>
-    <input type="password" id="pin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
     <div class="botoes">
       <button class="secundario" id="btCancelar">Cancelar</button>
       <button class="encerrar" id="btConfirmar">Encerrar</button>
@@ -214,23 +211,15 @@
     }, 26000);
   }
 
-  async function assinar(pin, acao, id, em) {
-    const chave = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const sig = await crypto.subtle.sign("HMAC", chave, new TextEncoder().encode(`${acao}|${id}|${em}`));
-    return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
   $("btAtualizar").onclick = pedirSituacao;
-  $("btEncerrar").onclick = () => { $("pin").value = ""; $("modal").classList.add("aberto"); setTimeout(() => $("pin").focus(), 50); };
+  $("btEncerrar").onclick = () => $("modal").classList.add("aberto");
   $("btCancelar").onclick = () => $("modal").classList.remove("aberto");
   $("btConfirmar").onclick = async () => {
-    const pin = $("pin").value.trim();
-    if (!/^\d{4,8}$/.test(pin)) { $("pin").focus(); return; }
     $("modal").classList.remove("aberto");
     $("btEncerrar").disabled = true;
     const id = novoId(), em = Date.now();
     try {
-      await enviar({ acao: "encerrar", id, em, sig: await assinar(pin, "encerrar", id, em) });
+      await enviar({ acao: "encerrar", id, em });
       anotarAndamento("Pedido de encerrar enviado ao PC...", em);
     } catch {
       anotarAndamento("Nao consegui enviar o pedido (sem internet?). Tente de novo.", em, false);
