@@ -92,7 +92,7 @@
       <h2>Andamento</h2>
       <ol id="andamento"><li><span class="hora"></span><span class="rotulo">Nada ainda.</span></li></ol>
     </section>
-    <p class="nota">Versao 16/12 (envio com 4 tentativas)</p>
+    <p class="nota">Versao 16/12-b (retransmissor proprio + ntfy de reserva)</p>
   </div>
 </main>
 
@@ -110,6 +110,9 @@
 <script>
 (() => {
   const NTFY = "https://ntfy.sh";
+  // Retransmissor proprio (16/12/2026): Worker do Cloudflare na conta do Kaike, sem o limite por IP do
+  // ntfy publico. Caminho principal; o ntfy fica de reserva. Fonte em New project1\celular-relay.
+  const RELAY = "https://expediente-eso-relay.expediente-eso-relay.workers.dev";
   const CHAVE = "eso-expediente-topico";
   const $ = (id) => document.getElementById(id);
 
@@ -195,16 +198,43 @@
     }
   }
 
-  // Recados do PC: o ntfy guarda as ultimas horas, entao o app mostra o que ja aconteceu hoje.
+  // O mesmo recado do PC chega pelos dois caminhos: "mid" faz ele aparecer uma vez so.
+  const vistosMid = new Set();
+  function receberUmaVez(msg) {
+    if (msg && msg.mid) { if (vistosMid.has(msg.mid)) return; vistosMid.add(msg.mid); }
+    receber(msg);
+  }
+
+  // Recados do PC pelo retransmissor (guarda 6 h): busca a cada 3 s com o app na tela.
+  let relayDesde = 0, relayFalhas = 0;
+  async function buscarRelay() {
+    try {
+      const r = await tentar(`${RELAY}/st?chave=${encodeURIComponent(topico)}&desde=${relayDesde}`);
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      for (const it of j.msgs || []) { relayDesde = Math.max(relayDesde, Number(it.seq) || 0); receberUmaVez(it.msg); }
+      relayFalhas = 0;
+    } catch {
+      relayFalhas++;
+      if (!ultimaSituacao && relayFalhas >= 2) estadoPc("Sem conexao com o retransmissor; tentando...", "erro");
+    }
+  }
+  (async function repetirBusca() {
+    if (document.visibilityState === "visible") await buscarRelay();
+    setTimeout(repetirBusca, 3000);
+  })();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") buscarRelay(); });
+
+  // Recados do PC pelo ntfy (reserva): o ntfy guarda as ultimas horas.
   const fonte = new EventSource(`${NTFY}/${topico}-st/sse?since=6h`);
   fonte.onmessage = (e) => {
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
     if (ev.event && ev.event !== "message") return;
     if (ev.id) { if (vistos.has(ev.id)) return; vistos.add(ev.id); }
-    try { receber(JSON.parse(ev.message)); } catch { /* recado que nao e do PC */ }
+    try { receberUmaVez(JSON.parse(ev.message)); } catch { /* recado que nao e do PC */ }
   };
-  fonte.onerror = () => { if (!ultimaSituacao) estadoPc("Sem internet ou ntfy fora do ar; tentando...", "erro"); };
+  fonte.onerror = () => { if (!ultimaSituacao && relayFalhas >= 2) estadoPc("Sem internet (retransmissor e ntfy sem resposta); tentando...", "erro"); };
 
   // 16/12/2026: o Encerrar falhou no celular com "sem internet?" enquanto o PC e o ntfy estavam bem
   // (o celular ate recebia a situacao). Antes era UMA tentativa e o motivo sumia. Agora: ate 4
@@ -226,37 +256,41 @@
     return "";
   }
 
+  // Ordem das tentativas: retransmissor proprio primeiro (sem limite por IP), ntfy de reserva.
+  const CAMINHOS = [
+    { nome: "retransmissor", ir: (pedido) => tentar(`${RELAY}/cmd`, { method: "POST", body: JSON.stringify({ chave: topico, msg: pedido }) }) },
+    { nome: "retransmissor", ir: (pedido) => tentar(`${RELAY}/cmd`, { method: "POST", body: JSON.stringify({ chave: topico, msg: pedido }) }) },
+    { nome: "ntfy", ir: (pedido) => tentar(`${NTFY}/${topico}-cmd`, { method: "POST", body: JSON.stringify(pedido) }) },
+    { nome: "retransmissor", ir: (pedido) => tentar(`${RELAY}/cmd`, { method: "POST", body: JSON.stringify({ chave: topico, msg: pedido }) }) },
+    { nome: "ntfy", ir: (pedido) => tentar(`${NTFY}/${topico}-cmd/publish?message=${encodeURIComponent(JSON.stringify(pedido))}`) },
+  ];
+
   async function enviar(pedido, aoFalhar) {
-    const corpo = JSON.stringify(pedido);
     let motivo = "";
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 0; i < CAMINHOS.length; i++) {
+      const caminho = CAMINHOS[i];
       try {
-        const r = i % 2 === 1
-          ? await tentar(`${NTFY}/${topico}-cmd`, { method: "POST", body: corpo })
-          : await tentar(`${NTFY}/${topico}-cmd/publish?message=${encodeURIComponent(corpo)}`);
-        if (r.ok) return;
+        const r = await caminho.ir(pedido);
+        if (r.ok) return caminho.nome;
         let detalhe = "";
         try { detalhe = ((await r.json()) || {}).error || ""; } catch { /* corpo sem json */ }
-        if (r.status === 429) {
-          const sobra = await sobraDoLimite();
-          const e = new Error(`o ntfy recusou por limite de uso desta internet (HTTP 429${detalhe ? ": " + detalhe : ""})${sobra ? "; " + sobra : ""}. Troque de internet (Wi-Fi <-> dados moveis) ou use o painel do PC`);
-          e.definitivo = true;
-          throw e;
-        }
-        motivo = `o ntfy respondeu HTTP ${r.status}${detalhe ? " (" + detalhe + ")" : ""}`;
+        motivo = r.status === 429
+          ? `${caminho.nome}: limite de uso desta internet (HTTP 429)`
+          : `${caminho.nome} respondeu HTTP ${r.status}${detalhe ? " (" + detalhe + ")" : ""}`;
       } catch (e) {
-        if (e.definitivo) throw e;
-        motivo = e && e.name === "AbortError" ? "a internet do celular nao respondeu em 12 s" : `falha de rede no celular (${(e && e.message) || e})`;
+        motivo = e && e.name === "AbortError"
+          ? `${caminho.nome}: a internet do celular nao respondeu em 12 s`
+          : `${caminho.nome}: falha de rede (${(e && e.message) || e})`;
       }
-      if (i < 4) {
-        if (aoFalhar) aoFalhar(i, motivo);
-        await new Promise((ok) => setTimeout(ok, 1500 * i));
+      if (i < CAMINHOS.length - 1) {
+        if (aoFalhar) aoFalhar(i + 1, motivo);
+        await new Promise((ok) => setTimeout(ok, 1000 * (i + 1)));
       }
     }
-    throw new Error(motivo);
+    throw new Error(`${motivo}. Confira a internet do celular (Wi-Fi ou dados moveis) ou use o painel do PC`);
   }
 
-  const avisarTentativa = (em) => (i, motivo) => anotarAndamento(`Tentativa ${i} de 4 falhou (${motivo}); tentando de novo...`, Date.now(), false);
+  const avisarTentativa = (em) => (i, motivo) => anotarAndamento(`Tentativa ${i} de ${CAMINHOS.length} falhou (${motivo}); tentando de novo...`, Date.now(), false);
 
   const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
 
