@@ -92,6 +92,7 @@
       <h2>Andamento</h2>
       <ol id="andamento"><li><span class="hora"></span><span class="rotulo">Nada ainda.</span></li></ol>
     </section>
+    <p class="nota">Versao 16/12 (envio com 4 tentativas)</p>
   </div>
 </main>
 
@@ -205,10 +206,57 @@
   };
   fonte.onerror = () => { if (!ultimaSituacao) estadoPc("Sem internet ou ntfy fora do ar; tentando...", "erro"); };
 
-  async function enviar(pedido) {
-    const r = await fetch(`${NTFY}/${topico}-cmd`, { method: "POST", body: JSON.stringify(pedido) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  // 16/12/2026: o Encerrar falhou no celular com "sem internet?" enquanto o PC e o ntfy estavam bem
+  // (o celular ate recebia a situacao). Antes era UMA tentativa e o motivo sumia. Agora: ate 4
+  // tentativas (POST e, alternando, o publish por GET), 12 s cada, e o motivo real vai para o
+  // andamento. O pedido e o mesmo em todas (mesmo id): o PC ignora repeticao, nunca encerra 2 vezes.
+  async function tentar(url, opcoes) {
+    const ctl = new AbortController();
+    const prazo = setTimeout(() => ctl.abort(), 12000);
+    try { return await fetch(url, Object.assign({ cache: "no-store", signal: ctl.signal }, opcoes || {})); }
+    finally { clearTimeout(prazo); }
   }
+
+  async function sobraDoLimite() {
+    try {
+      const j = await (await tentar(`${NTFY}/v1/account`)).json();
+      const s = j && j.stats;
+      if (s && typeof s.messages_remaining === "number") return `sobram ${s.messages_remaining} de ${(j.limits && j.limits.messages) || "?"} mensagens hoje nesta internet`;
+    } catch { /* sem detalhe */ }
+    return "";
+  }
+
+  async function enviar(pedido, aoFalhar) {
+    const corpo = JSON.stringify(pedido);
+    let motivo = "";
+    for (let i = 1; i <= 4; i++) {
+      try {
+        const r = i % 2 === 1
+          ? await tentar(`${NTFY}/${topico}-cmd`, { method: "POST", body: corpo })
+          : await tentar(`${NTFY}/${topico}-cmd/publish?message=${encodeURIComponent(corpo)}`);
+        if (r.ok) return;
+        let detalhe = "";
+        try { detalhe = ((await r.json()) || {}).error || ""; } catch { /* corpo sem json */ }
+        if (r.status === 429) {
+          const sobra = await sobraDoLimite();
+          const e = new Error(`o ntfy recusou por limite de uso desta internet (HTTP 429${detalhe ? ": " + detalhe : ""})${sobra ? "; " + sobra : ""}. Troque de internet (Wi-Fi <-> dados moveis) ou use o painel do PC`);
+          e.definitivo = true;
+          throw e;
+        }
+        motivo = `o ntfy respondeu HTTP ${r.status}${detalhe ? " (" + detalhe + ")" : ""}`;
+      } catch (e) {
+        if (e.definitivo) throw e;
+        motivo = e && e.name === "AbortError" ? "a internet do celular nao respondeu em 12 s" : `falha de rede no celular (${(e && e.message) || e})`;
+      }
+      if (i < 4) {
+        if (aoFalhar) aoFalhar(i, motivo);
+        await new Promise((ok) => setTimeout(ok, 1500 * i));
+      }
+    }
+    throw new Error(motivo);
+  }
+
+  const avisarTentativa = (em) => (i, motivo) => anotarAndamento(`Tentativa ${i} de 4 falhou (${motivo}); tentando de novo...`, Date.now(), false);
 
   const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
 
@@ -217,8 +265,8 @@
     estadoPc("Pedindo a situacao ao PC...", ultimaSituacao ? "ok" : "");
     try {
       await enviar({ acao: "situacao", id: novoId(), em: Date.now() });
-    } catch {
-      estadoPc("Nao consegui falar com o ntfy (sem internet?).", "erro");
+    } catch (e) {
+      estadoPc(`Nao consegui falar com o ntfy: ${(e && e.message) || e}.`, "erro");
       return;
     }
     setTimeout(() => {
@@ -234,10 +282,10 @@
     mostrarBotaoAutomacao();
     const em = Date.now();
     try {
-      await enviar({ acao, id: novoId(), em });
-      anotarAndamento(acao === "pausar" ? "Pedido de pausar a automacao enviado ao PC..." : "Pedido de ligar a automacao enviado ao PC...", em);
-    } catch {
-      anotarAndamento("Nao consegui enviar o pedido (sem internet?). Tente de novo.", em, false);
+      await enviar({ acao, id: novoId(), em }, avisarTentativa(em));
+      anotarAndamento(acao === "pausar" ? "Pedido de pausar a automacao enviado ao PC..." : "Pedido de ligar a automacao enviado ao PC...", Date.now());
+    } catch (e) {
+      anotarAndamento(`Nao consegui enviar o pedido: ${(e && e.message) || e}. Tente de novo.`, Date.now(), false);
       mexendoNaAutomacao = false;
       mostrarBotaoAutomacao();
     }
@@ -250,11 +298,12 @@
     $("modal").classList.remove("aberto");
     $("btEncerrar").disabled = true;
     const id = novoId(), em = Date.now();
+    anotarAndamento("Enviando o pedido de encerrar ao PC...", em);
     try {
-      await enviar({ acao: "encerrar", id, em });
-      anotarAndamento("Pedido de encerrar enviado ao PC...", em);
-    } catch {
-      anotarAndamento("Nao consegui enviar o pedido (sem internet?). Tente de novo.", em, false);
+      await enviar({ acao: "encerrar", id, em }, avisarTentativa(em));
+      anotarAndamento("Pedido de encerrar enviado ao PC...", Date.now());
+    } catch (e) {
+      anotarAndamento(`Nao consegui enviar o pedido: ${(e && e.message) || e}. Tente de novo.`, Date.now(), false);
       $("btEncerrar").disabled = false;
     }
   };
